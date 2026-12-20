@@ -8,7 +8,7 @@ on:
 
 jobs:
   publish-npm:
-    if: startsWith(github.event.release.tag_name, 'n8n-nodes-langwatch/') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: startsWith(github.event.release.tag_name, 'n8n-nodes-langwatch/') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     permissions:
       contents: read
