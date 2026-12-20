@@ -9,7 +9,7 @@ import {
 	NodeConnectionTypes,
 	NodeOperationError,
 } from 'n8n-workflow';
-import { LangWatch } from 'langwatch';
+import { apiErrorMessage, compilePrompt, toPromptData } from './prompt';
 import type {
 	LangWatchCredentials,
 	VariablesCollection,
@@ -24,8 +24,9 @@ export class LangWatchPrompt implements INodeType {
 		icon: 'file:logo.svg',
 		group: ['transform'],
 		version: 1,
-		description:
-			'Retrieve and compile a prompt from the LangWatch Prompt Manager using the TypeScript SDK',
+		subtitle: '={{ $parameter["handleOrId"] || $parameter["promptId"] }}',
+		usableAsTool: true,
+		description: 'Retrieve and compile a prompt from the LangWatch Prompt Manager',
 		defaults: {
 			name: 'LangWatch Prompt',
 		},
@@ -66,6 +67,21 @@ export class LangWatchPrompt implements INodeType {
 		],
 
 		properties: [
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				default: 'get',
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						description: 'Retrieve a prompt and optionally compile it',
+						action: 'Get a prompt',
+					},
+				],
+			},
 			{
 				displayName: 'Prompt Selection Method',
 				name: 'promptSelectionMethod',
@@ -284,18 +300,19 @@ export class LangWatchPrompt implements INodeType {
 	methods = {
 		loadOptions: {
 			async getPrompts(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
-				const credentials = (await this.getCredentials('langwatchApi')) as {
-					host: string;
-					apiKey: string;
-				};
+				const credentials = (await this.getCredentials('langwatchApi')) as LangWatchCredentials;
 
-				const langwatch = new LangWatch({
-					apiKey: credentials.apiKey,
-					endpoint: credentials.host,
-				});
-
-				const prompts = await langwatch.prompts.getAll();
-				return prompts.map((prompt) => ({
+				const prompts = (await this.helpers.httpRequestWithAuthentication.call(
+					this,
+					'langwatchApi',
+					{
+						baseURL: credentials.host,
+						method: 'GET',
+						url: '/api/prompts',
+						json: true,
+					},
+				)) as Array<{ id?: string; handle?: string | null }>;
+				return (Array.isArray(prompts) ? prompts : []).map((prompt) => ({
 					name: prompt.handle || prompt.id || 'Unnamed Prompt',
 					value: prompt.id || '',
 					description: prompt.handle ? `Handle: ${prompt.handle}` : `ID: ${prompt.id}`,
@@ -321,75 +338,44 @@ export class LangWatchPrompt implements INodeType {
 		// Determine the prompt identifier based on selection method
 		const finalPromptId = promptSelectionMethod === 'dropdown' ? promptId : handleOrId;
 
-		// Determine version options based on selection
-		const versionOptions = versionSelection === 'specific' && version ? { version } : undefined;
-
 		const credentials = (await this.getCredentials('langwatchApi')) as LangWatchCredentials;
 
-		const langwatch = new LangWatch({
-			apiKey: credentials.apiKey,
-			endpoint: credentials.host,
-		});
+		const fail = (message: string) =>
+			new NodeOperationError(this.getNode(), `LangWatch Prompt error: ${message}`);
 
+		let response: unknown;
 		try {
-			// Fetch the prompt using the SDK
-			const prompt = await langwatch.prompts.get(finalPromptId, versionOptions);
-			if (!prompt) {
-				throw new NodeOperationError(
-					this.getNode(),
-					`Prompt with handle or ID '${finalPromptId}' not found`,
-				);
-			}
-
-			// Ensure we emit plain JSON objects only
-			const toPlain = (v: unknown): IDataObject => {
-				try {
-					return JSON.parse(JSON.stringify(v || {}));
-				} catch {
-					return {};
-				}
-			};
-
-			const plainPrompt = toPlain(prompt) as IDataObject;
-			delete (plainPrompt as any).promptData;
-
-			const outputData: IDataObject = {
-				prompt: plainPrompt,
-			};
-
-			if (compile) {
-				const variables = collectVariables(this, variableSource);
-
-				try {
-					const compiledPrompt = strict
-						? prompt.compileStrict(variables)
-						: prompt.compile(variables);
-
-					const plainCompiled = toPlain(compiledPrompt) as IDataObject;
-					delete (plainCompiled as any).promptData;
-					delete (plainCompiled as any).original;
-					(outputData as any).compiledPrompt = plainCompiled;
-				} catch (compilationError) {
-					if (compilationError instanceof Error) {
-						throw new NodeOperationError(
-							this.getNode(),
-							`Failed to compile prompt: ${compilationError.message}`,
-						);
-					}
-					throw compilationError;
-				}
-			}
-
-			return [[{ json: outputData }]];
-		} catch (error) {
-			if (error instanceof Error) {
-				throw new NodeOperationError(
-					this.getNode(),
-					`LangWatch Prompt error: ${error.message}`,
-				);
-			}
-			throw error;
+			response = await this.helpers.httpRequestWithAuthentication.call(this, 'langwatchApi', {
+				baseURL: credentials.host,
+				method: 'GET',
+				url: `/api/prompts/${encodeURIComponent(finalPromptId)}`,
+				qs: versionSelection === 'specific' && version ? { version } : undefined,
+				json: true,
+			});
+		} catch (requestError) {
+			throw fail(
+				`Failed to fetch prompt with ID "${finalPromptId}": ${apiErrorMessage(requestError)}`,
+			);
 		}
+		if (!response) {
+			throw fail(`Prompt with handle or ID '${finalPromptId}' not found`);
+		}
+
+		const prompt = toPromptData(response);
+		if (!prompt) {
+			throw fail('Invalid prompt data provided');
+		}
+		const outputData: IDataObject = { prompt: { ...prompt } as IDataObject };
+
+		if (compile) {
+			const result = compilePrompt(prompt, collectVariables(this, variableSource), strict);
+			if ('error' in result) {
+				throw fail(`Failed to compile prompt: ${result.error}`);
+			}
+			outputData.compiledPrompt = { ...result.compiled } as IDataObject;
+		}
+
+		return [[{ json: outputData, pairedItem: { item: 0 } }]];
 	}
 }
 

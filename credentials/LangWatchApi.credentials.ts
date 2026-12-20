@@ -1,13 +1,16 @@
-import {
+import type {
 	IAuthenticateGeneric,
 	ICredentialTestRequest,
 	ICredentialType,
+	Icon,
 	INodeProperties,
 } from 'n8n-workflow';
 
 export class LangWatchApi implements ICredentialType {
 	name = 'langwatchApi';
 	displayName = 'LangWatch API';
+
+	icon: Icon = 'file:langwatch.svg';
 
 	documentationUrl = 'https://docs.langwatch.ai/';
 
@@ -34,17 +37,18 @@ export class LangWatchApi implements ICredentialType {
 		type: 'generic',
 		properties: {
 			headers: {
-				"X-Auth-Token": "={{ $credentials.apiKey }}", // legacy, but required on some endpoints still
-				"Authorization": "Bearer {{$credentials.apiKey}}"
-			}
+				// X-Auth-Token is the legacy header, still required on some endpoints
+				'X-Auth-Token': '={{ $credentials.apiKey }}',
+				Authorization: '=Bearer {{ $credentials.apiKey }}',
+			},
 		},
 	};
 
-	// The block below tells how this credential can be tested
 	test: ICredentialTestRequest = {
 		request: {
-			baseURL: 'https://example.com/',
-			url: '',
+			baseURL: '={{ $credentials.host }}',
+			url: '/api/prompts',
+			method: 'GET',
 		},
 	};
 }

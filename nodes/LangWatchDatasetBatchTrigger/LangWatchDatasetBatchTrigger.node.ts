@@ -1,9 +1,12 @@
+import { randomUUID } from 'crypto';
 import {
 	ITriggerFunctions,
 	INodeType,
 	INodeTypeDescription,
 	INodeExecutionData,
+	NodeConnectionTypes,
 	NodeOperationError,
+	sleep,
 } from 'n8n-workflow';
 import type { LangWatchCredentials, LangWatchDatasetResponse, ProcessingOptions } from '../../shared/types';
 
@@ -14,10 +17,11 @@ export class LangWatchDatasetBatchTrigger implements INodeType {
 		icon: 'file:logo.svg',
 		group: ['trigger'],
 		version: 1,
+		subtitle: '={{ $parameter["datasetId"] }}',
 		description: 'Emit one item per dataset row sequentially until the dataset is done (with optional experiment context).',
 		defaults: { name: 'When running a LangWatch dataset (batch)' },
 		inputs: [],
-		outputs: ['main'],
+		outputs: [NodeConnectionTypes.Main],
 		credentials: [{ name: 'langwatchApi', required: true }],
 		properties: [
 			{ displayName: 'Dataset Slug or ID', name: 'datasetId', type: 'string', required: true, default: '' },
@@ -80,8 +84,8 @@ export class LangWatchDatasetBatchTrigger implements INodeType {
 					description: 'Provide an existing experiment ID or a slug for a new experiment.',
 				});
 			}
-			runId = (globalThis as any)?.crypto?.randomUUID?.() ? (globalThis as any).crypto.randomUUID() : `run_${Date.now()}`;
-			experimentInfo = await this.helpers.requestWithAuthentication.call(this, 'langwatchApi', {
+			runId = randomUUID();
+			experimentInfo = await this.helpers.httpRequestWithAuthentication.call(this, 'langwatchApi', {
 				baseURL: credentials.host,
 				method: 'POST',
 				url: '/api/experiment/init',
@@ -96,7 +100,7 @@ export class LangWatchDatasetBatchTrigger implements INodeType {
 			});
 		}
 
-		const data = (await this.helpers.requestWithAuthentication.call(this, 'langwatchApi', {
+		const data = (await this.helpers.httpRequestWithAuthentication.call(this, 'langwatchApi', {
 			baseURL: credentials.host,
 			method: 'GET',
 			url: `/api/dataset/${datasetId}`,
@@ -182,7 +186,7 @@ export class LangWatchDatasetBatchTrigger implements INodeType {
 			for (let i = 0; i < rows.length && !cancelled; i++) {
 				this.emit([[emitRow(rows[i], i)]]);
 				if (emitIntervalMs > 0) {
-					await new Promise((r) => setTimeout(r, emitIntervalMs));
+					await sleep(emitIntervalMs);
 				}
 			}
 		};

@@ -37,6 +37,12 @@ jobs:
     - name: Run linting
       run: pnpm run lint
 
+    - name: Run tests
+      run: pnpm test
+
+    - name: Run the n8n community package scan
+      run: pnpm run build && npx -y @n8n/scan-community-package@latest .
+
   build:
     runs-on: ubuntu-latest
     needs: test

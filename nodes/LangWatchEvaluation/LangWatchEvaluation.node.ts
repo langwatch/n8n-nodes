@@ -17,6 +17,8 @@ export class LangWatchEvaluation implements INodeType {
 		icon: 'file:logo.svg',
 		group: ['transform'],
 		version: 1,
+		subtitle: '={{ $parameter["operation"] }}',
+		usableAsTool: true,
 			description:
 				'Check if evaluating, record results, run and record evaluators; optionally set outputs to dataset (auto writes to dataset only when not running from a dataset/batch).',
 		defaults: { name: 'LangWatch Evaluation' },
@@ -52,11 +54,11 @@ export class LangWatchEvaluation implements INodeType {
 				noDataExpression: true,
 				default: 'auto',
 				options: [
-					{ name: 'Auto (Recommended)', value: 'auto' },
-					{ name: 'Check If Evaluating', value: 'checkIfEvaluating' },
-					{ name: 'Record Result', value: 'recordResult' },
-					{ name: 'Run and Record', value: 'runAndRecord' },
-					{ name: 'Set Outputs (Dataset)', value: 'setOutputs' },
+					{ name: 'Auto (Recommended)', value: 'auto', action: 'Pick the operation from the fields provided' },
+					{ name: 'Check If Evaluating', value: 'checkIfEvaluating', action: 'Check if running an evaluation' },
+					{ name: 'Record Result', value: 'recordResult', action: 'Record an evaluation result' },
+					{ name: 'Run and Record', value: 'runAndRecord', action: 'Run an evaluator and record the result' },
+					{ name: 'Set Outputs (Dataset)', value: 'setOutputs', action: 'Write outputs to a dataset' },
 				],
 			},
 
@@ -67,10 +69,9 @@ export class LangWatchEvaluation implements INodeType {
 				type: 'json',
 				default: '{}',
 				description:
-					'Evaluation result JSON (supports expressions)',
+					'Evaluator output to record as JSON (supports expressions), for example {"metric": "custom", "passed": true, "score": 0.9}. If this node also runs the evaluator, you do not need to fill this.',
 				displayOptions: { show: { operation: ['recordResult'] } },
-				hint:
-					'Provide evaluator output to record. Example: {"metric":"custom","passed":true,"score":0.9,"inputs":{"input":"={{$json.input}}","output":"={{$json.output}}"}}. If this node also runs the evaluator, you do not need to fill this.',
+				hint: 'Provide the evaluator output to record',
 			},
 			{
 				displayName: 'Run ID (Optional)',
@@ -250,7 +251,7 @@ export class LangWatchEvaluation implements INodeType {
 					apiKey: string;
 				};
 
-				const response = await this.helpers.requestWithAuthentication.call(this, 'langwatchApi', {
+				const response = await this.helpers.httpRequestWithAuthentication.call(this, 'langwatchApi', {
 					baseURL: credentials.host,
 					method: 'GET',
 					url: '/api/evaluations/list',
@@ -333,7 +334,7 @@ export class LangWatchEvaluation implements INodeType {
 				},
 			};
 
-			await this.helpers.requestWithAuthentication.call(this, 'langwatchApi', {
+			await this.helpers.httpRequestWithAuthentication.call(this, 'langwatchApi', {
 				baseURL: credentials.host,
 				method: 'POST',
 				url: '/api/evaluations/batch/log_results',
@@ -401,7 +402,7 @@ export class LangWatchEvaluation implements INodeType {
 				const evaluationData = parseJson(evaluationDataRaw);
 				const evaluatorSettings = parseJson(evaluatorSettingsRaw);
 
-				const evaluation = await this.helpers.requestWithAuthentication.call(this, 'langwatchApi', {
+				const evaluation = await this.helpers.httpRequestWithAuthentication.call(this, 'langwatchApi', {
 					baseURL: credentials.host,
 					method: 'POST',
 					url: `/api/evaluations/${encodeURIComponent(evaluatorId)}/evaluate`,
@@ -469,7 +470,7 @@ export class LangWatchEvaluation implements INodeType {
 				entries.push(entry);
 			}
 
-			await this.helpers.requestWithAuthentication.call(this, 'langwatchApi', {
+			await this.helpers.httpRequestWithAuthentication.call(this, 'langwatchApi', {
 				baseURL: credentials.host,
 				method: 'POST',
 				url: `/api/dataset/${encodeURIComponent(datasetSlug)}/entries`,
