@@ -19,6 +19,7 @@ export class LangWatchDatasetRowTrigger implements INodeType {
 		icon: 'file:logo.svg',
 		group: ['trigger'],
 		version: 1,
+		subtitle: '={{ $parameter["datasetId"] }}',
 		description: 'Emit one dataset row per execution, maintaining an internal cursor (no experiment context).',
 		defaults: { name: 'When fetching a LangWatch dataset row' },
 		inputs: [],
@@ -77,118 +78,118 @@ export class LangWatchDatasetRowTrigger implements INodeType {
 
 		const credentials = (await this.getCredentials('langwatchApi')) as LangWatchCredentials;
 
-		try {
-			const staticData = this.getWorkflowStaticData('node') as {
-				processedDataset?: any[];
-				datasetId?: string;
-				shuffleRows?: boolean;
-				shuffleSeed?: number;
-				cursor?: number;
-			};
+		const staticData = this.getWorkflowStaticData('node') as {
+			processedDataset?: any[];
+			datasetId?: string;
+			shuffleRows?: boolean;
+			shuffleSeed?: number;
+			cursor?: number;
+		};
 
-			const needsReload = processingOptions.resetProgress === true ||
-				!staticData.processedDataset ||
-				staticData.datasetId !== datasetId ||
-				staticData.shuffleRows !== shuffleRows ||
-				staticData.shuffleSeed !== processingOptions.shuffleSeed;
+		const needsReload = processingOptions.resetProgress === true ||
+			!staticData.processedDataset ||
+			staticData.datasetId !== datasetId ||
+			staticData.shuffleRows !== shuffleRows ||
+			staticData.shuffleSeed !== (processingOptions.shuffleSeed || 0);
 
-			let datasetEntries: any[];
+		let datasetEntries: any[];
 
-			if (needsReload) {
-				const data = (await this.helpers.requestWithAuthentication.call(this, 'langwatchApi', {
+		if (needsReload) {
+			let data: LangWatchDatasetResponse;
+			try {
+				data = (await this.helpers.httpRequestWithAuthentication.call(this, 'langwatchApi', {
 					baseURL: credentials.host,
 					method: 'GET',
 					url: `/api/dataset/${datasetId}`,
 					json: true,
 				})) as LangWatchDatasetResponse;
-				datasetEntries = (data as any)?.data || [];
-
-				if (!Array.isArray(datasetEntries) || datasetEntries.length === 0) {
-					throw new NodeOperationError(this.getNode(), 'No rows found in dataset', {
-						message: `Dataset '${datasetId}' is empty or doesn't exist.`,
-						description: 'Verify the dataset exists and has data.',
-					});
-				}
-
-				if (shuffleRows) {
-					let random = Math.random;
-					const seed = processingOptions.shuffleSeed || 0;
-					if (seed) {
-						let s = seed >>> 0;
-						random = () => {
-							s ^= s << 13;
-							s ^= s >>> 17;
-							s ^= s << 5;
-							return ((s >>> 0) % 1000000) / 1000000;
-						};
-					}
-					for (let i = datasetEntries.length - 1; i > 0; i--) {
-						const j = Math.floor(random() * (i + 1));
-						[datasetEntries[i], datasetEntries[j]] = [datasetEntries[j], datasetEntries[i]];
-					}
-				}
-
-				staticData.processedDataset = datasetEntries;
-				staticData.datasetId = datasetId;
-				staticData.shuffleRows = shuffleRows;
-				staticData.shuffleSeed = processingOptions.shuffleSeed || 0;
-				staticData.cursor = 0;
-			} else {
-				datasetEntries = staticData.processedDataset!;
+			} catch (error) {
+				throw new NodeOperationError(this.getNode(), 'Failed to fetch dataset row', {
+					message: `Error fetching row from dataset '${datasetId}': ${(error as any)?.message}`,
+					description: 'Check your dataset ID, API credentials, and network connection.',
+				});
 			}
+			datasetEntries = (data as any)?.data || [];
 
-			const startIndex = Math.max(0, startRow);
-			const endIndex = endRow !== undefined && endRow !== -1 ? Math.min(endRow + 1, datasetEntries.length) : datasetEntries.length;
-			datasetEntries = datasetEntries.slice(startIndex, endIndex);
-
-			if (stepSize > 1) {
-				datasetEntries = datasetEntries.filter((_, index) => index % stepSize === 0);
-			}
-
-			const currentIndex = Math.max(0, staticData.cursor ?? 0);
-			const effectiveTotal = limitRows ? Math.min(maxRows, datasetEntries.length) : datasetEntries.length;
-
-			if (currentIndex >= effectiveTotal) {
-				throw new NodeOperationError(this.getNode(), 'No row found', {
-					message: 'All rows have been processed',
-					description: `Processed ${effectiveTotal} rows from dataset '${datasetId}'.`,
+			if (!Array.isArray(datasetEntries) || datasetEntries.length === 0) {
+				throw new NodeOperationError(this.getNode(), 'No rows found in dataset', {
+					message: `Dataset '${datasetId}' is empty or doesn't exist.`,
+					description: 'Verify the dataset exists and has data.',
 				});
 			}
 
-			const currentRowData = datasetEntries[currentIndex];
-			const rowsLeft = Math.max(0, effectiveTotal - (currentIndex + 1));
+			if (shuffleRows) {
+				let random = Math.random;
+				const seed = processingOptions.shuffleSeed || 0;
+				if (seed) {
+					let s = seed >>> 0;
+					random = () => {
+						s ^= s << 13;
+						s ^= s >>> 17;
+						s ^= s << 5;
+						return ((s >>> 0) % 1000000) / 1000000;
+					};
+				}
+				for (let i = datasetEntries.length - 1; i > 0; i--) {
+					const j = Math.floor(random() * (i + 1));
+					[datasetEntries[i], datasetEntries[j]] = [datasetEntries[j], datasetEntries[i]];
+				}
+			}
 
-			const outputData: Record<string, any> = {
-				row_number: currentIndex,
-				_rowsLeft: rowsLeft,
-				_progress: {
-					current: currentIndex + 1,
-					total: effectiveTotal,
-					percentage: Math.round(((currentIndex + 1) / effectiveTotal) * 100),
-					remaining: rowsLeft,
-				},
-				entry: currentRowData.entry,
-				datasetId: currentRowData.datasetId,
-				projectId: currentRowData.projectId,
-				row_id: currentRowData.id,
-				createdAt: currentRowData.createdAt,
-				updatedAt: currentRowData.updatedAt,
-				_langwatch: {
-					dataset: { id: currentRowData.datasetId, rowId: currentRowData.id, rowNumber: currentIndex },
-				},
-			};
+			staticData.processedDataset = datasetEntries;
+			staticData.datasetId = datasetId;
+			staticData.shuffleRows = shuffleRows;
+			staticData.shuffleSeed = processingOptions.shuffleSeed || 0;
+			staticData.cursor = 0;
+		} else {
+			datasetEntries = staticData.processedDataset!;
+		}
 
-			staticData.cursor = currentIndex + 1;
+		const startIndex = Math.max(0, startRow);
+		const endIndex = endRow !== undefined && endRow !== -1 ? Math.min(endRow + 1, datasetEntries.length) : datasetEntries.length;
+		datasetEntries = datasetEntries.slice(startIndex, endIndex);
 
-			const currentRow: INodeExecutionData = { json: outputData };
-			return [[currentRow]];
-		} catch (error) {
-			if (error instanceof NodeOperationError) throw error;
-			throw new NodeOperationError(this.getNode(), 'Failed to fetch dataset row', {
-				message: `Error fetching row from dataset '${datasetId}': ${(error as any)?.message}`,
-				description: 'Check your dataset ID, API credentials, and network connection.',
+		if (stepSize > 1) {
+			datasetEntries = datasetEntries.filter((_, index) => index % stepSize === 0);
+		}
+
+		const currentIndex = Math.max(0, staticData.cursor ?? 0);
+		const effectiveTotal = limitRows ? Math.min(maxRows, datasetEntries.length) : datasetEntries.length;
+
+		if (currentIndex >= effectiveTotal) {
+			throw new NodeOperationError(this.getNode(), 'No row found', {
+				message: 'All rows have been processed',
+				description: `Processed ${effectiveTotal} rows from dataset '${datasetId}'.`,
 			});
 		}
+
+		const currentRowData = datasetEntries[currentIndex];
+		const rowsLeft = Math.max(0, effectiveTotal - (currentIndex + 1));
+
+		const outputData: Record<string, any> = {
+			row_number: currentIndex,
+			_rowsLeft: rowsLeft,
+			_progress: {
+				current: currentIndex + 1,
+				total: effectiveTotal,
+				percentage: Math.round(((currentIndex + 1) / effectiveTotal) * 100),
+				remaining: rowsLeft,
+			},
+			entry: currentRowData.entry,
+			datasetId: currentRowData.datasetId,
+			projectId: currentRowData.projectId,
+			row_id: currentRowData.id,
+			createdAt: currentRowData.createdAt,
+			updatedAt: currentRowData.updatedAt,
+			_langwatch: {
+				dataset: { id: currentRowData.datasetId, rowId: currentRowData.id, rowNumber: currentIndex },
+			},
+		};
+
+		staticData.cursor = currentIndex + 1;
+
+		const currentRow: INodeExecutionData = { json: outputData, pairedItem: { item: 0 } };
+		return [[currentRow]];
 	}
 }
 

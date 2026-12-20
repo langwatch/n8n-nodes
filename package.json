@@ -1,6 +1,6 @@
 {
   "name": "@langwatch/n8n-nodes-langwatch",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "LangWatch nodes for n8n - observability, evaluation, and prompt management for LLM applications",
   "keywords": [
     "n8n-community-node-package",
@@ -13,7 +13,7 @@
     "evaluation"
   ],
   "license": "MIT",
-  "homepage": "",
+  "homepage": "https://github.com/langwatch/n8n-nodes",
   "author": {
     "name": "LangWatch Team",
     "email": "hey@langwatch.ai"
@@ -34,7 +34,8 @@
     "lint": "eslint nodes credentials package.json",
     "lintfix": "eslint nodes credentials package.json --fix",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build && npm run lint -c .eslintrc.prepublish.js nodes credentials package.json"
+    "prepublishOnly": "npm run build && npm run lint -c .eslintrc.prepublish.js nodes credentials package.json",
+    "test": "pnpm run build && vitest run"
   },
   "files": [
     "dist"
@@ -58,10 +59,12 @@
     "gulp": "^5.0.1",
     "langwatch": "^0.7.1",
     "liquidjs": "^10.21.1",
+    "n8n-workflow": "1.110.0",
     "prettier": "^3.6.2",
     "rimraf": "^6.0.1",
     "tsup": "^8.5.0",
-    "typescript": "^5.9.2"
+    "typescript": "^5.9.2",
+    "vitest": "3.2.4"
   },
   "peerDependencies": {
     "n8n-workflow": "*"
